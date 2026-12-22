@@ -61,3 +61,10 @@ AI support	Grounded answers, no invented status	10
 Engineering	Tests, deployment, docs	10
 Bonus	Any bonus feature, working live	+30
 Walkthrough will ask about: how you prevent double assignment, what happens when a rider accepts after the timeout, and how location writes scale.
+
+
+
+### assumptions
+- order doesnt seem to be associated with a restaurant. so restaurants pick up orders and riders then pick up and deliver? so that's 2 matching algorithms
+- we store continuosly updating driver location in redis only. in case redis is down, we pick their location using their latest order delivery
+- 
