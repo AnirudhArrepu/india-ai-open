@@ -7,6 +7,9 @@ from fastapi import FastAPI
 
 from tomato_live.api.health import router as health_router
 from tomato_live.api.eval import router as eval_router
+from tomato_live.api.orders import router as orders_router
+from tomato_live.api.payments import router as payments_router
+from tomato_live.api.menu import router as menu_router
 from tomato_live.core.config import settings
 from tomato_live.core.resources import Resources
 from tomato_live.core.middleware import RequestMiddleware
@@ -29,3 +32,6 @@ app.add_middleware(RequestMiddleware)
 install_error_handlers(app)
 app.include_router(health_router)
 app.include_router(eval_router)
+app.include_router(orders_router)
+app.include_router(payments_router)
+app.include_router(menu_router)

@@ -16,6 +16,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-development-only-change-me}
       EVAL_ENABLED: ${EVAL_ENABLED:-false}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}
     depends_on:
       migrate:
         condition: service_completed_successfully

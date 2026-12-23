@@ -20,6 +20,23 @@ Capacity limits are enforced during assignment transactions in the dispatch
 stage. The schema permits multiple offers and assignments per rider, with one
 pending offer and one assignment per order.
 
+### Orders and payments
+
+Customers can create an order using `POST /api/orders` with a bearer token and
+`Idempotency-Key` header. The request contains `restaurant_id`, `items`
+(`menu_item_id` and `quantity`), `delivery_lat`, and `delivery_lng`.
+Prices are calculated from the restaurant's menu. Reusing a key with a
+different request returns 409.
+
+`GET /api/orders/{id}` is available to the owner, the restaurant, an assigned
+rider, or an admin. Payment starts as `PENDING`. The mock provider posts
+`{"id":"evt_1","type":"payment.succeeded","data":{"order_id":"...","amount":123.45}}`
+to `/api/payments/webhook` with `X-Signature: t=<unix seconds>,v1=<hex>`.
+Sign the exact raw request bytes prefixed with the timestamp and a period using
+HMAC-SHA256 and `PAYMENT_WEBHOOK_SECRET`. The default is the brief's test secret;
+configure a private secret for production. Successful payment updates payment
+state. Restaurant acceptance is part of the next state-machine stage.
+
 ### Run without the API container
 
 ```bash
