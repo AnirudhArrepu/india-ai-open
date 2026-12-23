@@ -1,4 +1,16 @@
 services:
+  dispatch:
+    build: .
+    command: ["python", "-m", "tomato_live.workers.dispatch"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://tomato:tomato@postgres:5432/tomato
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
   outbox:
     build: .
     command: ["python", "-m", "tomato_live.workers.outbox"]
@@ -29,6 +41,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-development-only-change-me}
       EVAL_ENABLED: ${EVAL_ENABLED:-false}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

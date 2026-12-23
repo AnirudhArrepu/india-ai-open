@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     eval_enabled: bool = False
     payment_webhook_secret: str = "whsec_aiopen_r2_test"
     webhook_tolerance_seconds: int = Field(default=300, gt=0)
+    openai_api_key: str = ""
+    support_model: str = "gpt-4o-mini"
 
 
 settings = Settings()
