@@ -37,6 +37,21 @@ HMAC-SHA256 and `PAYMENT_WEBHOOK_SECRET`. The default is the brief's test secret
 configure a private secret for production. Successful payment updates payment
 state. Restaurant acceptance is part of the next state-machine stage.
 
+### Order lifecycle and dispatch queue
+
+`POST /api/orders/{id}/status` accepts a JSON `status` field. Restaurants
+manage acceptance and readiness for their own orders. Assigned riders mark
+pickup and delivery. Customers may cancel their own orders while placed.
+Restaurants and admins may cancel before pickup. Acceptance requires a
+successful payment. Cancellation does not issue a payment refund yet.
+
+The READY transition writes an outbox event in the same database transaction.
+The Compose `outbox` service publishes it to the `tomato:dispatch` Redis Stream.
+Publication is at least once, so dispatch consumers must deduplicate by
+`event_id` and recheck the order state. Stream consumer helpers support
+pending-message recovery and dead lettering after five handler failures.
+The actual rider selection and offer handler is planned for Stage 7.
+
 ### Run without the API container
 
 ```bash
