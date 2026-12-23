@@ -6,6 +6,7 @@ import logging
 from fastapi import FastAPI
 
 from tomato_live.api.health import router as health_router
+from tomato_live.api.eval import router as eval_router
 from tomato_live.core.config import settings
 from tomato_live.core.resources import Resources
 from tomato_live.core.middleware import RequestMiddleware
@@ -27,3 +28,4 @@ app = FastAPI(title="Tomato Live", lifespan=lifespan)
 app.add_middleware(RequestMiddleware)
 install_error_handlers(app)
 app.include_router(health_router)
+app.include_router(eval_router)

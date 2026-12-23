@@ -10,6 +10,10 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     dependency_timeout_seconds: float = Field(default=3.0, gt=0)
     log_level: str = "INFO"
+    jwt_secret: str = "local-development-only-change-me"
+    jwt_issuer: str = "tomato-live"
+    token_ttl_seconds: int = Field(default=3600, gt=0)
+    eval_enabled: bool = False
 
 
 settings = Settings()
