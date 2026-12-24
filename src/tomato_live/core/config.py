@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     webhook_tolerance_seconds: int = Field(default=300, gt=0)
     openai_api_key: str = ""
     support_model: str = "gpt-4o-mini"
+    rate_limit_requests: int = Field(default=120, gt=0)
+    rate_limit_window_seconds: int = Field(default=60, gt=0)
 
 
 settings = Settings()

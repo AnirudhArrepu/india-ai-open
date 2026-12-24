@@ -69,6 +69,46 @@ Redis connectivity. Run tests with `pytest`. Generate migrations with
 `alembic revision -m "description"` and review them before applying.
 The Compose credentials are for local development only.
 
+### Dispatch, tracking, and support
+
+Riders send `POST /api/riders/{rider_id}/location` about every five seconds.
+Redis GEO stores the latest position and timestamp. Locations older than 60
+seconds are excluded from dispatch. The dispatch worker offers a ready order to
+the nearest candidate within 5 km. Offers expire after 30 seconds. Acceptance
+locks the order and rider in PostgreSQL, checks capacity, and creates a unique
+assignment. Multiple offers may be pending for a rider, with capacity checked
+again at acceptance.
+
+SSE clients connect to `GET /api/orders/{id}/track` for status, rider location,
+and a basic ETA calculated at 20 km/h. It updates every two seconds when data
+changes. This is a baseline estimate without live road routing.
+
+`POST /api/support/ask` requires an authorized customer or admin, an order ID,
+and a question. It calls the configured OpenAI model with a read-only order
+lookup tool. Set `OPENAI_API_KEY`. Admin responses include a heuristic delay
+classification, which is an operational signal rather than a verified cause.
+
+### Tests and simulator
+
+`pytest` runs local tests. The PostgreSQL dispatch-race integration test is
+skipped unless `TEST_DATABASE_URL` points to a dedicated database migrated to
+head. It races two accept requests for one offer and checks that only one wins.
+
+Enable `EVAL_ENABLED=true`, then run `python scripts/simulate.py` with the
+development dependencies installed. It creates 200 orders and 100 moving
+riders by default. Set `SIM_ORDERS`, `SIM_RIDERS`, and `BASE_URL` to adjust.
+
+### Deployment notes
+
+Compose is for local development. In deployment, use managed PostgreSQL and
+Redis with authentication, TLS, backups, and monitoring. Set unique secrets for
+`JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET`, disable `EVAL_ENABLED`, and only
+provide `OPENAI_API_KEY` to the API service. Scale API, outbox, and dispatch
+workers independently. Alert on readiness failures, stream pending counts,
+dead-letter growth, dispatch latency, and stale rider-location rates.
+Built-in HTTP metrics are process-local and should be scraped per API replica.
+Rate limiting uses Redis counters and fails open during Redis outages.
+
 ### architectural decisions
 - fastapi -> direct api support and native ai libraries 
 - redis -> redis geo, redis queue
