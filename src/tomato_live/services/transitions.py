@@ -4,7 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from tomato_live.models.entities import (
-    Order, OrderAssignment, OutboxEvent, Payment, Restaurant, Rider, User,
+    Order, OrderAssignment, OutboxEvent, Payment, Restaurant, Rider, RiderOffer, User,
 )
 
 NEXT = {
@@ -52,6 +52,10 @@ async def change_status(session, user: User, order_id: UUID, target: str) -> Ord
         if target == "DELIVERED":
             assignment.active = False
     if target == "CANCELLED":
+        offers = (await session.scalars(select(RiderOffer).where(
+            RiderOffer.order_id == order.id, RiderOffer.status == "PENDING"))).all()
+        for offer in offers:
+            offer.status = "CANCELLED"
         assignment = await session.scalar(select(OrderAssignment).where(
             OrderAssignment.order_id == order.id, OrderAssignment.active.is_(True)))
         if assignment:

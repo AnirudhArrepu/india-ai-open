@@ -35,7 +35,7 @@ to `/api/payments/webhook` with `X-Signature: t=<unix seconds>,v1=<hex>`.
 Sign the exact raw request bytes prefixed with the timestamp and a period using
 HMAC-SHA256 and `PAYMENT_WEBHOOK_SECRET`. The default is the brief's test secret;
 configure a private secret for production. Successful payment updates payment
-state. Restaurant acceptance is part of the next state-machine stage.
+state. Restaurant acceptance requires successful payment.
 
 ### Order lifecycle and dispatch queue
 
@@ -50,7 +50,7 @@ The Compose `outbox` service publishes it to the `tomato:dispatch` Redis Stream.
 Publication is at least once, so dispatch consumers must deduplicate by
 `event_id` and recheck the order state. Stream consumer helpers support
 pending-message recovery and dead lettering after five handler failures.
-The actual rider selection and offer handler is planned for Stage 7.
+The dispatch worker handles rider selection, offer expiry, and retry sweeps.
 
 ### Run without the API container
 
@@ -68,6 +68,9 @@ Use `/health/live` for process liveness and `/health/ready` for PostgreSQL and
 Redis connectivity. Run tests with `pytest`. Generate migrations with
 `alembic revision -m "description"` and review them before applying.
 The Compose credentials are for local development only.
+
+See [production operation](docs/production.md) for the production Compose file,
+required environment settings, identity provisioning, batching, and release checks.
 
 ### Dispatch, tracking, and support
 

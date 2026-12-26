@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from tomato_live.core.body_limit import BodyLimitMiddleware
 
 from tomato_live.api.health import router as health_router
 from tomato_live.api.eval import router as eval_router
@@ -31,7 +33,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Tomato Live", lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
 app.add_middleware(RequestMiddleware)
+app.add_middleware(BodyLimitMiddleware)
 install_error_handlers(app)
 app.include_router(health_router)
 app.include_router(eval_router)

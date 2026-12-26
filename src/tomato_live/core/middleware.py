@@ -1,6 +1,7 @@
 import logging
 import time
 import uuid
+import hashlib
 from fastapi.responses import JSONResponse
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -19,11 +20,12 @@ class RequestMiddleware(BaseHTTPMiddleware):
             if resources:
                 from tomato_live.core.config import settings
                 identity = request.headers.get("authorization") or (request.client.host if request.client else "unknown")
-                bucket = f"ratelimit:{request.url.path}:{identity}"
+                digest = hashlib.sha256(identity.encode()).hexdigest()
+                bucket = f"ratelimit:{digest}"
                 try:
-                    count = await resources.redis.incr(bucket)
-                    if count == 1:
-                        await resources.redis.expire(bucket, settings.rate_limit_window_seconds)
+                    count = await resources.redis.eval(
+                        "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n",
+                        1, bucket, settings.rate_limit_window_seconds)
                     if count > settings.rate_limit_requests:
                         return JSONResponse(status_code=429, headers={"X-Request-ID": request_id, "Retry-After": str(settings.rate_limit_window_seconds)},
                             content={"error": {"code": "rate_limited", "message": "Too many requests", "request_id": request_id}})

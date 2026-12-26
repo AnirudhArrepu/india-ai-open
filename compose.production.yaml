@@ -1,0 +1,40 @@
+# Supply image and connection strings from your deployment secret manager.
+services:
+  migrate:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable image tag}
+    command: ["alembic", "upgrade", "head"]
+    env_file: .env.production
+  api:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable image tag}
+    env_file: .env.production
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  outbox:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable image tag}
+    env_file: .env.production
+    command: ["python", "-m", "tomato_live.workers.outbox"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  dispatch:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable image tag}
+    env_file: .env.production
+    command: ["python", "-m", "tomato_live.workers.dispatch"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

@@ -22,7 +22,10 @@ async def snapshot(resources, order):
     eta = None
     if gps and order.status in {"READY", "PICKED_UP"}:
         lat, lng = (restaurant.lat, restaurant.lng) if order.status == "READY" else (order.delivery_lat, order.delivery_lng)
-        eta = math.ceil(distance_km(gps["lat"], gps["lng"], lat, lng) / 20 * 60)
+        distance = distance_km(gps["lat"], gps["lng"], lat, lng)
+        if order.status == "READY":
+            distance += distance_km(restaurant.lat, restaurant.lng, order.delivery_lat, order.delivery_lng)
+        eta = math.ceil(distance / 20 * 60) + (2 if order.status == "READY" else 0)
     return {"order_id": str(order.id), "status": order.status,
             "rider_id": str(assignment.rider_id) if assignment else None,
             "location": gps, "eta_minutes": eta}

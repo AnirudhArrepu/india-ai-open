@@ -51,6 +51,7 @@ class Rider(Entity, Base):
 class Order(Entity, Base):
     __tablename__ = "orders"
     __table_args__ = (
+        Index("ix_orders_status_created", "status", "created_at"),
         CheckConstraint("status IN ('PLACED','ACCEPTED','READY','PICKED_UP','DELIVERED','CANCELLED')", name="ck_order_status"),
         CheckConstraint("total >= 0", name="ck_order_total"),
     )
@@ -74,6 +75,10 @@ class OrderItem(Entity, Base):
 
 class Payment(Entity, Base):
     __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint("amount >= 0", name="ck_payment_amount"),
+        CheckConstraint("status IN ('PENDING','SUCCEEDED')", name="ck_payment_status"),
+    )
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), unique=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     status: Mapped[str] = mapped_column(String(20), default="PENDING")
@@ -89,6 +94,8 @@ class RiderOffer(Entity, Base):
     __tablename__ = "rider_offers"
     __table_args__ = (
         Index("uq_pending_offer_order", "order_id", unique=True, postgresql_where=text("status = 'PENDING'")),
+        Index("ix_offers_status_expiry", "status", "expires_at"),
+        CheckConstraint("status IN ('PENDING','ACCEPTED','EXPIRED','CANCELLED')", name="ck_offer_status"),
     )
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), index=True)
     rider_id: Mapped[UUID] = mapped_column(ForeignKey("riders.id"), index=True)
@@ -98,6 +105,7 @@ class RiderOffer(Entity, Base):
 
 class OrderAssignment(Entity, Base):
     __tablename__ = "order_assignments"
+    __table_args__ = (Index("ix_assignment_rider_active", "rider_id", "active"),)
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), unique=True)
     rider_id: Mapped[UUID] = mapped_column(ForeignKey("riders.id"), index=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)

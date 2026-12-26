@@ -6,6 +6,8 @@ from sqlalchemy import func, select
 
 from tomato_live.models.entities import Order, OrderAssignment, Restaurant, Rider, RiderOffer
 from tomato_live.services.location import nearby
+from tomato_live.services.routing import compatible
+from tomato_live.core.config import settings
 
 
 def utcnow():
@@ -27,7 +29,10 @@ async def offer_order(resources, order_id: UUID):
             pending.status = "EXPIRED"
             await session.flush()
         restaurant = await session.get(Restaurant, order.restaurant_id)
-        candidates = await nearby(resources.redis, restaurant.lat, restaurant.lng)
+        # Widen search under backlog, preserving nearest-first ranking.
+        backlog = await session.scalar(select(func.count()).select_from(Order).where(Order.status == "READY"))
+        radius = settings.dispatch_radius_km * (2 if backlog > 100 else 1)
+        candidates = await nearby(resources.redis, restaurant.lat, restaurant.lng, radius_km=radius)
         recent = set((await session.scalars(select(RiderOffer.rider_id).where(
             RiderOffer.order_id == order_id, RiderOffer.created_at > now - timedelta(minutes=2)))).all())
         for rider_id in candidates:
@@ -38,7 +43,7 @@ async def offer_order(resources, order_id: UUID):
                 continue
             used = await session.scalar(select(func.count()).select_from(OrderAssignment).where(
                 OrderAssignment.rider_id == rider_id, OrderAssignment.active.is_(True)))
-            if used < rider.capacity:
+            if used < rider.capacity and await compatible(session, rider_id, order):
                 session.add(RiderOffer(order_id=order_id, rider_id=rider_id, expires_at=now + timedelta(seconds=30)))
                 return
 
@@ -62,6 +67,8 @@ async def accept_offer(session, user_id: UUID, rider_id: UUID, offer_id: UUID):
         OrderAssignment.rider_id == rider_id, OrderAssignment.active.is_(True)))
     if used >= rider.capacity:
         raise HTTPException(409, "Rider capacity exhausted")
+    if not await compatible(session, rider_id, order):
+        raise HTTPException(409, "Order is incompatible with the rider's active route")
     offer.status = "ACCEPTED"
     session.add(OrderAssignment(order_id=order.id, rider_id=rider_id))
     await session.flush()

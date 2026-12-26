@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete
+from sqlalchemy import delete, select, func
 
 from tomato_live.core.config import Settings
 from tomato_live.core.resources import Resources
@@ -47,7 +47,12 @@ async def test_parallel_accepts_never_double_assign():
 
     try:
         results = await asyncio.gather(attempt(), attempt())
-        assert sum(results) == 1
+        # Retries of the same accepted offer are deliberately idempotent.
+        assert all(results)
+        async with resources.sessions() as session:
+            count = await session.scalar(select(func.count()).select_from(OrderAssignment)
+                .where(OrderAssignment.order_id == ids[3]))
+            assert count == 1
     finally:
         async with resources.sessions.begin() as session:
             await session.execute(delete(RiderOffer).where(RiderOffer.order_id == ids[3]))
