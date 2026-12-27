@@ -4,7 +4,7 @@ An order dispatch and live tracking backend built for the [problem statement](ps
 
 The implementation uses FastAPI, PostgreSQL, Redis GEO, and Redis Streams. The normal deployment runs API, outbox, and dispatch as separate services. The optional `INLINE_WORKERS` mode starts the same outbox and dispatch loops in the API container for hosts that only offer free web services.
 
-Read [architecture.md](architecture.md) for the component design, transaction boundaries, failure handling, and scaling roadmap. The [evaluation report](docs/evaluation-readiness.md) records the checks performed against the brief.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for the component design, transaction boundaries, failure handling, and scaling roadmap. The [evaluation report](docs/evaluation-readiness.md) records the checks performed against the brief.
 
 ## What is implemented
 
@@ -292,4 +292,4 @@ For an evaluator deployment, use `ENVIRONMENT=evaluation`, `EVAL_ENABLED=true`, 
 
 Current limits include straight-line ETA, two orders from one restaurant per batch, polling work per tracking subscriber, process-local metrics, and heuristic delay labels based on time since placement. JWT provisioning is available through the operator CLI; public signup, token refresh, refunds, traffic routing, and automatic rider repositioning are future integrations.
 
-The original assumptions appended to `ps.md` are preserved as design history. This README and [architecture.md](architecture.md) describe the implemented restaurant ownership and GPS freshness policy.
+The original assumptions appended to `ps.md` are preserved as design history. This README and [ARCHITECTURE.md](ARCHITECTURE.md) describe the implemented restaurant ownership and GPS freshness policy.
