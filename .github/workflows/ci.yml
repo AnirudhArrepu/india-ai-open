@@ -28,4 +28,24 @@ jobs:
       - run: pip install -e '.[dev]'
       - run: alembic upgrade head
       - run: pytest
+      - run: alembic check
+      - run: ruff check --select F src tests scripts
       - run: docker build -t tomato-live .
+
+  external-contract:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install httpx
+      - run: docker compose -p tomato-eval -f compose.yaml -f compose.evaluation.yaml up --build -d --wait --wait-timeout 120
+      - run: BASE_URL=http://localhost:18000 python scripts/evaluate.py
+      - run: BASE_URL=http://localhost:18000 SIM_LAT=30 SIM_ORDERS=300 SIM_RIDERS=100 python scripts/simulate.py
+      - if: failure()
+        run: docker compose -p tomato-eval -f compose.yaml -f compose.evaluation.yaml logs --tail 100
+      - if: always()
+        run: docker compose -p tomato-eval -f compose.yaml -f compose.evaluation.yaml down

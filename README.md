@@ -1,4 +1,34 @@
 # Tomato Live
+
+See [evaluation readiness](docs/evaluation-readiness.md) for checks against
+`ps.md`, measured results, and settings required for evaluator access.
+
+Surge-aware assignment measures demand within `DISPATCH_RADIUS_KM` of each
+restaurant. It counts ready orders awaiting an offer and available slots on
+fresh riders, subtracting slots tentatively covered by live offers. A demand
+ratio of at least `SURGE_PRESSURE_THRESHOLD` (or no remaining supply) expands
+the search by `SURGE_EXPANSION_FACTOR`, capped by `SURGE_MAX_RADIUS_KM`.
+Nearest eligible riders are still considered first. Set `SURGE_ENABLED=false`
+to retain the base radius. Capacity and route compatibility are checked again
+at acceptance.
+
+Admins can inspect `GET /api/ops/restaurants/{id}/pressure` for live local
+measurements and `GET /api/ops/orders/{id}/dispatch` for the last 50 offers
+and their recorded pressure context. These endpoints require an admin JWT.
+Measurements are advisory snapshots and can change during concurrent dispatch.
+The policy expands matching coverage without changing customer prices.
+
+Batching can be enabled with `BATCHING_ENABLED=true`. Up to two orders share
+a restaurant pickup. The planner evaluates both delivery sequences and rejects
+batches exceeding `BATCH_MAX_ADDED_MINUTES` for either customer. The rider's
+`GET /api/riders/{id}/route` returns ordered coordinates for map rendering,
+separate versus combined distance, savings, and added delivery time.
+Delivery sequence is saved at acceptance and enforced when marking delivery.
+Customer tracking includes delivery position and ETA along the remaining stops.
+Distances use straight-line geometry and configurable constant speed, so the
+returned polyline represents waypoint connections, not road directions.
+Open `/api/riders/route-viewer` to view the route diagram and savings using
+your rider ID and bearer token. No credentials are stored in browser storage.
 refer `ps.md`
 ## Development
 
@@ -36,6 +66,7 @@ Sign the exact raw request bytes prefixed with the timestamp and a period using
 HMAC-SHA256 and `PAYMENT_WEBHOOK_SECRET`. The default is the brief's test secret;
 configure a private secret for production. Successful payment updates payment
 state. Restaurant acceptance requires successful payment.
+Previously processed webhook event IDs return 409 with no additional effect.
 
 ### Order lifecycle and dispatch queue
 
@@ -95,11 +126,15 @@ classification, which is an operational signal rather than a verified cause.
 
 `pytest` runs local tests. The PostgreSQL dispatch-race integration test is
 skipped unless `TEST_DATABASE_URL` points to a dedicated database migrated to
-head. It races two accept requests for one offer and checks that only one wins.
+head. It covers idempotent concurrent acceptance, capacity races, offer expiry,
+GPS freshness, payment verification, batching, delivery sequence, and SSE.
 
 Enable `EVAL_ENABLED=true`, then run `python scripts/simulate.py` with the
 development dependencies installed. It creates 200 orders and 100 moving
 riders by default. Set `SIM_ORDERS`, `SIM_RIDERS`, and `BASE_URL` to adjust.
+For a full 300-order run, set `SIM_ORDERS=300`. Use an isolated evaluation
+stack with `EVAL_ENABLED=true BATCHING_ENABLED=true RATE_LIMIT_REQUESTS=10000`.
+The simulator completes pickup and delivery so rider capacity is released.
 
 ### Deployment notes
 

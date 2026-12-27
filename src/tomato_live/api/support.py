@@ -12,6 +12,7 @@ from tomato_live.models.entities import Order, User
 from tomato_live.services.orders import get_order
 from tomato_live.services.tracking import snapshot
 from tomato_live.services.delays import classify_delay
+from tomato_live.services.support import grounded_answer
 
 router = APIRouter(prefix="/api/support", tags=["support"])
 
@@ -29,8 +30,6 @@ async def ask(body: AskInput, request: Request, user: User = Depends(require_rol
         await get_order(session, user, body.order_id)
     if not settings.openai_api_key:
         raise HTTPException(503, "AI support is not configured")
-
-    import json
 
     async def lookup():
         async with resources.sessions() as session:
@@ -58,16 +57,13 @@ async def ask(body: AskInput, request: Request, user: User = Depends(require_rol
             message = first.choices[0].message
             if not message.tool_calls:
                 raise HTTPException(502, "Support tool call missing")
-            messages.append(message.model_dump(exclude_none=True))
-            data = await lookup()
             for call in message.tool_calls:
                 if call.function.name != "get_order_state":
                     raise HTTPException(502, "Unknown support tool")
-                messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(data)})
-            answer = await client.chat.completions.create(model=settings.support_model, messages=messages)
+            data = await lookup()
     except OpenAIError:
         raise HTTPException(503, "AI support temporarily unavailable")
-    result = {"answer": answer.choices[0].message.content, "order": data}
+    result = {"answer": grounded_answer(data), "order": data}
     if user.role == "admin":
         async with resources.sessions() as session:
             order = await session.get(Order, body.order_id)

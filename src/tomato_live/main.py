@@ -15,6 +15,7 @@ from tomato_live.api.menu import router as menu_router
 from tomato_live.api.riders import router as riders_router
 from tomato_live.api.tracking import router as tracking_router
 from tomato_live.api.support import router as support_router
+from tomato_live.api.operations import router as operations_router
 from tomato_live.core.config import settings
 from tomato_live.core.resources import Resources
 from tomato_live.core.middleware import RequestMiddleware
@@ -45,3 +46,4 @@ app.include_router(menu_router)
 app.include_router(riders_router)
 app.include_router(tracking_router)
 app.include_router(support_router)
+app.include_router(operations_router)

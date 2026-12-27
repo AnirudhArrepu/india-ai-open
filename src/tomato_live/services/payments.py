@@ -49,6 +49,6 @@ async def process_payment(session, event: PaymentWebhook) -> dict:
         previous = await session.scalar(select(PaymentEvent).where(PaymentEvent.provider_event_id == event.id))
         if previous.payment_id != payment.id:
             raise HTTPException(409, "Payment event ID already used")
-        return {"received": True, "duplicate": True}
+        raise HTTPException(409, "Payment event already processed")
     payment.status = "SUCCEEDED"
     return {"received": True, "duplicate": False}

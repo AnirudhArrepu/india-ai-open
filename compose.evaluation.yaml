@@ -1,0 +1,21 @@
+# Isolated local evaluator stack. Run with project name tomato-eval.
+services:
+  api:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    ports: !override ["127.0.0.1:18000:8000"]
+    environment:
+      EVAL_ENABLED: "true"
+      BATCHING_ENABLED: "true"
+      RATE_LIMIT_REQUESTS: "10000"
+      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+  dispatch:
+    environment:
+      BATCHING_ENABLED: "true"
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []

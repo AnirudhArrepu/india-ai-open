@@ -3,7 +3,8 @@
 Build and push the Docker image to your registry, selecting an immutable tag.
 Supply APP_IMAGE and create .env.production with ENVIRONMENT=production,
 DATABASE_URL, REDIS_URL, JWT_SECRET, PAYMENT_WEBHOOK_SECRET, and TRUSTED_HOSTS
-(a JSON list of permitted hostnames). JWT_SECRET must contain at least 32
+(a JSON list of permitted hostnames). Set HEALTHCHECK_HOST to one of those
+hostnames so container probes pass host validation. JWT_SECRET must contain at least 32
 characters. Use private credentials and keep EVAL_ENABLED=false.
 
 Run with docker compose -f compose.production.yaml up -d. Migrations finish
@@ -28,8 +29,13 @@ as a fresh GPS observation.
 Enable BATCHING_ENABLED=true to permit up to two active orders with the same
 restaurant and nearby destinations. BATCH_MAX_DETOUR_KM bounds destination
 separation. This heuristic assumes straight-line distances and requires road
-routing before promising exact delivery deadlines. Dispatch doubles its
-search radius when READY backlog exceeds 100.
+routing before promising exact delivery deadlines. Surge matching measures
+restaurant-local demand and fresh supply, expands its radius under shortage,
+and caps it at SURGE_MAX_RADIUS_KM. Configure SURGE_ENABLED,
+SURGE_PRESSURE_THRESHOLD, and SURGE_EXPANSION_FACTOR for your service area.
+Each offer records the measurements used for dispatch. Pending offers are
+treated as tentative capacity claims for pressure estimation. Accepted
+assignments remain protected by PostgreSQL locks.
 
 Authentication currently issues tokens through the opt-in evaluation endpoint.
 Production can use the trusted operator command
@@ -42,11 +48,30 @@ process to issue HS256 JWTs with sub, role, iss, iat, and exp claims for existin
 users. Issuer defaults to tomato-live. There is no public signup or password
 login flow. Integrate an identity provider before public onboarding.
 
-AI support requires an API key and provider availability. Responses use order
-tool data, but model-generated prose still needs evaluation for grounding.
+AI support requires an API key and provider availability. The model requests
+the authorized order lookup tool. Customer answers are rendered from its
+verified result, preventing model prose from overriding status or ETA.
 Refund processing, traffic-aware ETA, and geographic sharding remain separate
 product and infrastructure integrations.
 
 CI runs migrations and tests against PostgreSQL, then builds the image. A
 passing CI run and a staging load run are release gates. This repository has
 not yet been exercised against a production environment.
+
+## Evaluation deployment
+
+The official evaluator requires the actor hook and the published test webhook
+secret. Set ENVIRONMENT=evaluation, EVAL_ENABLED=true, and
+PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test on an isolated evaluation deployment.
+Use a private JWT_SECRET of at least 32 characters and explicit TRUSTED_HOSTS.
+Production mode continues to prohibit these test settings. Provide OPENAI_API_KEY
+to exercise live AI support. The evaluation endpoint deliberately creates test
+identities without authentication, so do not connect this deployment to customer data.
+
+The local evaluation stack uses its own project, database, Redis, and port:
+
+```sh
+docker compose -p tomato-eval -f compose.yaml -f compose.evaluation.yaml up --build -d
+BASE_URL=http://localhost:18000 python scripts/evaluate.py
+BASE_URL=http://localhost:18000 SIM_LAT=30 SIM_ORDERS=300 python scripts/simulate.py
+```

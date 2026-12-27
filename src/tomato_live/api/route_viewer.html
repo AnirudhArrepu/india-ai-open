@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomato Live · Delivery route</title>
+<style>
+body{font:16px system-ui;margin:0;background:#f6f4ef;color:#242424}main{max-width:960px;margin:40px auto;padding:24px}
+h1{font-size:36px}form{display:flex;gap:12px;flex-wrap:wrap}input,button{font:inherit;padding:12px;border:1px solid #bbb;border-radius:8px}
+button{background:#c43726;color:white;cursor:pointer}section{background:white;padding:24px;border-radius:16px;margin-top:24px}
+svg{width:100%;height:420px;background:#f5f5f0;border-radius:12px}#status{white-space:pre-wrap}small{color:#666}
+</style>
+<main>
+<h1>Your delivery route</h1>
+<p>See the pickup, planned delivery sequence, and estimated batching savings.</p>
+<form id="form">
+<input id="rider" placeholder="Rider ID" aria-label="Rider ID" required>
+<input id="token" type="password" placeholder="Bearer token" aria-label="Bearer token" required autocomplete="off">
+<button>Load route</button>
+</form>
+<section><p id="status" role="status">Enter your rider credentials to view a route.</p>
+<svg id="map" viewBox="0 0 800 420" aria-label="Delivery waypoint diagram"></svg>
+<ol id="stops"></ol>
+<small>Waypoint diagram using straight-line estimates. Coordinates are not road directions.
+Credentials stay in this page's memory and are sent only to this server.</small>
+</section>
+</main>
+<script>
+const status=document.getElementById('status'), map=document.getElementById('map'), list=document.getElementById('stops');
+function svg(tag,attrs){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);return el}
+document.getElementById('form').addEventListener('submit',async event=>{
+event.preventDefault();status.textContent='Loading…';map.replaceChildren();list.replaceChildren();
+try{
+const id=document.getElementById('rider').value.trim(),token=document.getElementById('token').value.trim();
+const response=await fetch('/api/riders/'+encodeURIComponent(id)+'/route',{headers:{Authorization:'Bearer '+token}});
+const body=await response.json();if(!response.ok)throw Error(body.error?.message||'Unable to load route');
+const route=body.route;if(!route){status.textContent='No active deliveries.';return}
+status.textContent=route.explanation+'\nCombined '+route.combined_km+' km · Separate '+route.separate_km+' km · Estimated saving '+route.saved_km+' km';
+const points=route.polyline, xs=points.map(p=>p.lng),ys=points.map(p=>p.lat);
+const minX=Math.min(...xs),minY=Math.min(...ys),dx=Math.max(...xs)-minX||.001,dy=Math.max(...ys)-minY||.001;
+const project=p=>[60+(p.lng-minX)/dx*680,360-(p.lat-minY)/dy*300];
+map.append(svg('polyline',{points:points.map(p=>project(p).join(',')).join(' '),fill:'none',stroke:'#c43726','stroke-width':4}));
+points.forEach((p,i)=>{const [x,y]=project(p);map.append(svg('circle',{cx:x,cy:y,r:14,fill:i?'#c43726':'#263c35'}));
+const label=svg('text',{x:x+20,y:y+5,fill:'#242424'});label.textContent=i?'Drop-off '+route.stops[i-1].position:'Restaurant pickup';map.append(label)});
+route.stops.forEach(stop=>{const li=document.createElement('li');li.textContent=stop.order_id+' · '+stop.minutes_from_pickup+' min from pickup · '+stop.added_minutes+' added min';list.append(li)});
+}catch(error){status.textContent=error.message}
+});
+</script>
+</html>

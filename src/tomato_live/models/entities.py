@@ -27,6 +27,7 @@ class User(Entity, Base):
 
 class Restaurant(Entity, Base):
     __tablename__ = "restaurants"
+    __table_args__ = (Index("ix_restaurants_coordinates", "lat", "lng"),)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     lat: Mapped[float] = mapped_column(Float)
@@ -101,6 +102,7 @@ class RiderOffer(Entity, Base):
     rider_id: Mapped[UUID] = mapped_column(ForeignKey("riders.id"), index=True)
     status: Mapped[str] = mapped_column(String(20), default="PENDING")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    dispatch_context: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
 
 
 class OrderAssignment(Entity, Base):
@@ -109,6 +111,7 @@ class OrderAssignment(Entity, Base):
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), unique=True)
     rider_id: Mapped[UUID] = mapped_column(ForeignKey("riders.id"), index=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    route_position: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 
 class IdempotencyKey(Entity, Base):

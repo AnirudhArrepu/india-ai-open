@@ -1,9 +1,22 @@
+x-route-environment: &route-environment
+  DISPATCH_RADIUS_KM: ${DISPATCH_RADIUS_KM:-5}
+  SURGE_ENABLED: ${SURGE_ENABLED:-true}
+  SURGE_EXPANSION_FACTOR: ${SURGE_EXPANSION_FACTOR:-2}
+  SURGE_MAX_RADIUS_KM: ${SURGE_MAX_RADIUS_KM:-15}
+  SURGE_PRESSURE_THRESHOLD: ${SURGE_PRESSURE_THRESHOLD:-1.5}
+  BATCHING_ENABLED: ${BATCHING_ENABLED:-false}
+  BATCH_MAX_ADDED_MINUTES: ${BATCH_MAX_ADDED_MINUTES:-5}
+  BATCH_MAX_DETOUR_KM: ${BATCH_MAX_DETOUR_KM:-2}
+  ROUTE_SPEED_KMH: ${ROUTE_SPEED_KMH:-20}
+  ROUTE_SERVICE_MINUTES: ${ROUTE_SERVICE_MINUTES:-2}
+
 services:
   dispatch:
     build: .
     command: ["python", "-m", "tomato_live.workers.dispatch"]
     restart: unless-stopped
     environment:
+      <<: *route-environment
       DATABASE_URL: postgresql+asyncpg://tomato:tomato@postgres:5432/tomato
       REDIS_URL: redis://redis:6379/0
     depends_on:
@@ -36,6 +49,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
+      <<: *route-environment
       DATABASE_URL: postgresql+asyncpg://tomato:tomato@postgres:5432/tomato
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-development-only-change-me}

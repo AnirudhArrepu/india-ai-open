@@ -49,7 +49,21 @@ async def change_status(session, user: User, order_id: UUID, target: str) -> Ord
             OrderAssignment.order_id == order.id, OrderAssignment.active.is_(True)))
         if assignment is None:
             raise HTTPException(409, "Active rider assignment required")
+        # Serialize route changes with acceptance of another order.
+        await session.execute(select(Rider.id).where(Rider.id == assignment.rider_id).with_for_update())
         if target == "DELIVERED":
+            waiting_pickup = await session.scalar(select(Order.id).join(
+                OrderAssignment, OrderAssignment.order_id == Order.id).where(
+                OrderAssignment.rider_id == assignment.rider_id,
+                OrderAssignment.active.is_(True), Order.status == "READY"))
+            if waiting_pickup:
+                raise HTTPException(409, "Pick up all orders in the batch before delivery")
+            earlier = await session.scalar(select(OrderAssignment.id).where(
+                OrderAssignment.rider_id == assignment.rider_id,
+                OrderAssignment.active.is_(True),
+                OrderAssignment.route_position < assignment.route_position))
+            if earlier:
+                raise HTTPException(409, "Complete earlier route stops first")
             assignment.active = False
     if target == "CANCELLED":
         offers = (await session.scalars(select(RiderOffer).where(
