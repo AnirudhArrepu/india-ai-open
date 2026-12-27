@@ -4,7 +4,7 @@ services:
     runtime: docker
     region: singapore
     plan: free
-    dockerCommand: /bin/sh -c 'alembic upgrade head && uvicorn tomato_live.main:app --host 0.0.0.0 --port "${PORT:-8000}"'
+    dockerCommand: '/bin/sh -c alembic upgrade head && uvicorn tomato_live.main:app --host 0.0.0.0 --port $PORT'
     healthCheckPath: /health/ready
     autoDeploy: true
     envVars:
