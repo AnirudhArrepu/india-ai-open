@@ -19,7 +19,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: TRUSTED_HOSTS
-        value: '["tomato-live-r2-anirudh.onrender.com"]'
+        value: '["tomato-live-r2-anirudh-ar9g.onrender.com"]'
       - key: PORT
         value: "8000"
       - key: DATABASE_URL
