@@ -1,155 +1,282 @@
 # Tomato Live
 
-See [evaluation readiness](docs/evaluation-readiness.md) for checks against
-`ps.md`, measured results, and settings required for evaluator access.
+An order dispatch and live tracking backend built for the [problem statement](ps.md): a single-city food delivery system targeting 50,000 daily orders, asynchronous rider assignment, safe concurrent acceptance, live tracking, payments, and grounded AI support.
 
-Surge-aware assignment measures demand within `DISPATCH_RADIUS_KM` of each
-restaurant. It counts ready orders awaiting an offer and available slots on
-fresh riders, subtracting slots tentatively covered by live offers. A demand
-ratio of at least `SURGE_PRESSURE_THRESHOLD` (or no remaining supply) expands
-the search by `SURGE_EXPANSION_FACTOR`, capped by `SURGE_MAX_RADIUS_KM`.
-Nearest eligible riders are still considered first. Set `SURGE_ENABLED=false`
-to retain the base radius. Capacity and route compatibility are checked again
-at acceptance.
+The implementation uses FastAPI, PostgreSQL, Redis GEO, and Redis Streams. One application image runs the API, an outbox publisher, and independently scalable dispatch workers.
 
-Admins can inspect `GET /api/ops/restaurants/{id}/pressure` for live local
-measurements and `GET /api/ops/orders/{id}/dispatch` for the last 50 offers
-and their recorded pressure context. These endpoints require an admin JWT.
-Measurements are advisory snapshots and can change during concurrent dispatch.
-The policy expands matching coverage without changing customer prices.
+Read [architecture.md](architecture.md) for the component design, transaction boundaries, failure handling, and scaling roadmap. The [evaluation report](docs/evaluation-readiness.md) records the checks performed against the brief.
 
-Batching can be enabled with `BATCHING_ENABLED=true`. Up to two orders share
-a restaurant pickup. The planner evaluates both delivery sequences and rejects
-batches exceeding `BATCH_MAX_ADDED_MINUTES` for either customer. The rider's
-`GET /api/riders/{id}/route` returns ordered coordinates for map rendering,
-separate versus combined distance, savings, and added delivery time.
-Delivery sequence is saved at acceptance and enforced when marking delivery.
-Customer tracking includes delivery position and ETA along the remaining stops.
-Distances use straight-line geometry and configurable constant speed, so the
-returned polyline represents waypoint connections, not road directions.
-Open `/api/riders/route-viewer` to view the route diagram and savings using
-your rider ID and bearer token. No credentials are stored in browser storage.
-refer `ps.md`
-## Development
+## What is implemented
 
-Run the complete local stack with `docker compose up --build`. The API is
-available at http://localhost:8000/docs. The migration service runs Alembic
-before the API starts.
+| Brief requirement | Implementation |
+| --- | --- |
+| M1 — Authentication and API design | Signed JWTs, customer/restaurant/rider/admin roles, resource ownership checks, Pydantic validation, common error responses, OpenAPI at `/docs` |
+| M2 — Order lifecycle and idempotency | Explicit state transitions, payment gate, cancellation rules, customer-scoped idempotency keys, transactional creation |
+| M3 — Rider locations | Redis GEO, atomic location/freshness updates, nearest-rider queries, exclusion after 60 seconds without a ping |
+| M4 — Async dispatch | Transactional outbox, Redis Streams consumer group, 30-second offers, expiry/reassignment, row locks and uniqueness constraints |
+| M5 — Tracking and ETA | Authorized SSE, status/location updates, heartbeats, terminal event closure, ETA along the remaining delivery stops |
+| M6 — Payments | HMAC-SHA256 over the raw body, timestamp tolerance, amount validation, unique provider event IDs, replay rejection |
+| M7 — AI support | Authorized order lookup through a model tool call, factual answer rendering, operational delay classification |
+| G1 — Race tests | Concurrent order creation, repeated acceptance, capacity races, and illegal-transition coverage |
+| G2 — Simulator | Defaults to 200 orders and 100 moving riders; configurable to the evaluator's 300-order workload |
 
-To enable the test actor endpoint locally, run
-`EVAL_ENABLED=true docker compose up --build`. Keep it disabled in production.
-Set a strong, private `JWT_SECRET` outside local development.
+### Implemented bonuses
 
-The evaluation endpoint creates users and their associated rider or restaurant
-profiles and issues signed JWTs. Rider and restaurant IDs in responses refer to
-profile IDs, while customer IDs refer to user IDs. Protected endpoints can use
-`current_user` and `require_role` from `core.auth` and must also check resource
-ownership. Production login and token refresh are outside this stage.
+| Bonus | Behavior | How to inspect it |
+| --- | --- | --- |
+| Two-order batching | Same restaurant pickup, both drop-off permutations evaluated, per-customer added-time limits, persisted delivery sequence | Rider route API and `/api/riders/route-viewer` |
+| Surge-aware assignment | Restaurant-local demand and fresh capacity determine bounded radius expansion; each offer records the pressure snapshot | Admin pressure and dispatch-history APIs |
+| Rate limiting | Shared Redis counters with atomic expiry, hashed identity keys, `429` and `Retry-After` | Integration test and configurable request window |
 
-Capacity limits are enforced during assignment transactions in the dispatch
-stage. The schema permits multiple offers and assignments per rider, with one
-pending offer and one assignment per order.
+Batching is opt-in with `BATCHING_ENABLED=true`. Surge is enabled by default. The evaluation Compose profile enables batching and raises the rate limit for the synthetic workload.
 
-### Orders and payments
+## Run locally
 
-Customers can create an order using `POST /api/orders` with a bearer token and
-`Idempotency-Key` header. The request contains `restaurant_id`, `items`
-(`menu_item_id` and `quantity`), `delivery_lat`, and `delivery_lng`.
-Prices are calculated from the restaurant's menu. Reusing a key with a
-different request returns 409.
+Docker Compose runs migrations before starting the API and workers.
 
-`GET /api/orders/{id}` is available to the owner, the restaurant, an assigned
-rider, or an admin. Payment starts as `PENDING`. The mock provider posts
-`{"id":"evt_1","type":"payment.succeeded","data":{"order_id":"...","amount":123.45}}`
-to `/api/payments/webhook` with `X-Signature: t=<unix seconds>,v1=<hex>`.
-Sign the exact raw request bytes prefixed with the timestamp and a period using
-HMAC-SHA256 and `PAYMENT_WEBHOOK_SECRET`. The default is the brief's test secret;
-configure a private secret for production. Successful payment updates payment
-state. Restaurant acceptance requires successful payment.
-Previously processed webhook event IDs return 409 with no additional effect.
+```sh
+# Preserve an existing .env, including provider credentials.
+if [ ! -f .env ]; then cp .env.example .env; fi
 
-### Order lifecycle and dispatch queue
-
-`POST /api/orders/{id}/status` accepts a JSON `status` field. Restaurants
-manage acceptance and readiness for their own orders. Assigned riders mark
-pickup and delivery. Customers may cancel their own orders while placed.
-Restaurants and admins may cancel before pickup. Acceptance requires a
-successful payment. Cancellation does not issue a payment refund yet.
-
-The READY transition writes an outbox event in the same database transaction.
-The Compose `outbox` service publishes it to the `tomato:dispatch` Redis Stream.
-Publication is at least once, so dispatch consumers must deduplicate by
-`event_id` and recheck the order state. Stream consumer helpers support
-pending-message recovery and dead lettering after five handler failures.
-The dispatch worker handles rider selection, offer expiry, and retry sweeps.
-
-### Run without the API container
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e '.[dev]'
-docker compose up -d --wait
-cp .env.example .env
-alembic upgrade head
-uvicorn tomato_live.main:app --reload
+docker compose up --build -d
 ```
 
-Use `/health/live` for process liveness and `/health/ready` for PostgreSQL and
-Redis connectivity. Run tests with `pytest`. Generate migrations with
-`alembic revision -m "description"` and review them before applying.
-The Compose credentials are for local development only.
+- API documentation — [localhost:8000/docs](http://localhost:8000/docs)
+- Readiness — [localhost:8000/health/ready](http://localhost:8000/health/ready)
+- Rider route viewer — [localhost:8000/api/riders/route-viewer](http://localhost:8000/api/riders/route-viewer)
 
-See [production operation](docs/production.md) for the production Compose file,
-required environment settings, identity provisioning, batching, and release checks.
+The ordinary local stack disables evaluation actor creation. To exercise the judge-facing flow, use the isolated evaluation stack below.
 
-### Dispatch, tracking, and support
+### Evaluation stack
 
-Riders send `POST /api/riders/{rider_id}/location` about every five seconds.
-Redis GEO stores the latest position and timestamp. Locations older than 60
-seconds are excluded from dispatch. The dispatch worker offers a ready order to
-the nearest candidate within 5 km. Offers expire after 30 seconds. Acceptance
-locks the order and rider in PostgreSQL, checks capacity, and creates a unique
-assignment. Multiple offers may be pending for a rider, with capacity checked
-again at acceptance.
+This project has separate PostgreSQL and Redis instances and serves the API on port 18000. It enables the required actor hook and test webhook secret.
 
-SSE clients connect to `GET /api/orders/{id}/track` for status, rider location,
-and a basic ETA calculated at 20 km/h. It updates every two seconds when data
-changes. This is a baseline estimate without live road routing.
+```sh
+docker compose -p tomato-eval \
+  -f compose.yaml -f compose.evaluation.yaml \
+  up --build -d --wait --wait-timeout 120
+```
 
-`POST /api/support/ask` requires an authorized customer or admin, an order ID,
-and a question. It calls the configured OpenAI model with a read-only order
-lookup tool. Set `OPENAI_API_KEY`. Admin responses include a heuristic delay
-classification, which is an operational signal rather than a verified cause.
+Use a recent Docker Compose release supporting the `!override` and `!reset` tags used by the evaluation overlay.
 
-### Tests and simulator
+Install Python 3.11+ development dependencies to run the HTTP scripts on the host:
 
-`pytest` runs local tests. The PostgreSQL dispatch-race integration test is
-skipped unless `TEST_DATABASE_URL` points to a dedicated database migrated to
-head. It covers idempotent concurrent acceptance, capacity races, offer expiry,
-GPS freshness, payment verification, batching, delivery sequence, and SSE.
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e '.[dev]'
 
-Enable `EVAL_ENABLED=true`, then run `python scripts/simulate.py` with the
-development dependencies installed. It creates 200 orders and 100 moving
-riders by default. Set `SIM_ORDERS`, `SIM_RIDERS`, and `BASE_URL` to adjust.
-For a full 300-order run, set `SIM_ORDERS=300`. Use an isolated evaluation
-stack with `EVAL_ENABLED=true BATCHING_ENABLED=true RATE_LIMIT_REQUESTS=10000`.
-The simulator completes pickup and delivery so rider capacity is released.
+BASE_URL=http://localhost:18000 python scripts/evaluate.py
+BASE_URL=http://localhost:18000 SIM_LAT=30 SIM_ORDERS=300 SIM_RIDERS=100 \
+  python scripts/simulate.py
+```
 
-### Deployment notes
+The acceptance runner waits for real offer and offline timeouts. It creates test data in a fresh geographic area on each run.
 
-Compose is for local development. In deployment, use managed PostgreSQL and
-Redis with authentication, TLS, backups, and monitoring. Set unique secrets for
-`JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET`, disable `EVAL_ENABLED`, and only
-provide `OPENAI_API_KEY` to the API service. Scale API, outbox, and dispatch
-workers independently. Alert on readiness failures, stream pending counts,
-dead-letter growth, dispatch latency, and stale rider-location rates.
-Built-in HTTP metrics are process-local and should be scraped per API replica.
-Rate limiting uses Redis counters and fails open during Redis outages.
+For every documented operation, including admin endpoints and live AI support, run the checker inside the evaluation container:
 
-### architectural decisions
-- fastapi -> direct api support and native ai libraries 
-- redis -> redis geo, redis queue
-- lua scripts -> atomic and control over race conditions
-- postgres -> rel. database. can later migrate to cockroachDB when scaling globally for better geo based partioning 
-- python outbox worker 
+```sh
+docker compose -p tomato-eval \
+  -f compose.yaml -f compose.evaluation.yaml \
+  run --rm --no-deps \
+  -v "$PWD/scripts:/checks:ro" \
+  -e BASE_URL=http://api:8000 \
+  -e EVAL_LIVE_AI=true \
+  -e EVAL_PROVISION_ADMIN=true \
+  api python /checks/evaluate.py
+```
+
+The admin flag provisions a disposable identity using the evaluation database. The endpoint checks themselves use HTTP. Live AI calls use the configured provider and its quota.
+
+### AI configuration
+
+Put credentials in the ignored `.env` file using named variables:
+
+```dotenv
+OPENROUTER_API_KEY=<your-key>
+SUPPORT_MODEL=openrouter/free
+```
+
+Alternatively use `OPENAI_API_KEY` with a compatible `SUPPORT_MODEL`. If both provider keys are present, OpenRouter takes precedence. Its base URL defaults to `https://openrouter.ai/api/v1`.
+
+The live verification used OpenRouter's free router. Free-model availability, latency, and limits are external dependencies. The default model in `.env.example` is `gpt-4o-mini`; select an available model for your account. [OpenRouter documents the compatible tool-calling interface](https://openrouter.ai/docs/guides/features/tool-calling).
+
+## Engineering walkthrough
+
+### 1. Establish ownership before matching riders
+
+The brief leaves the order body and restaurant association open. This implementation makes each order belong to one restaurant. Customers choose restaurant-owned menu items, the server calculates the total, and order items retain name and price snapshots.
+
+Restaurants accept and prepare their own orders. Matching begins when that restaurant marks an order `READY`. Restaurant selection therefore follows the customer's menu choice.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PLACED
+    PLACED --> ACCEPTED: Restaurant accepts after payment
+    ACCEPTED --> READY: Restaurant marks ready
+    READY --> PICKED_UP: Assigned rider picks up
+    PICKED_UP --> DELIVERED: Assigned rider completes delivery
+    PLACED --> CANCELLED
+    ACCEPTED --> CANCELLED
+    READY --> CANCELLED
+    DELIVERED --> [*]
+    CANCELLED --> [*]
+```
+
+Customers can cancel their own `PLACED` orders. The owning restaurant or an admin can cancel before pickup. Cancellation invalidates pending offers and releases an active assignment. Refund processing is outside the current implementation.
+
+### 2. Commit readiness and the dispatch event together
+
+A status request writes `READY` and an `order.ready` outbox row in one PostgreSQL transaction. A publisher forwards committed rows to Redis Streams. The dispatch worker then discovers riders and creates offers.
+
+This closes the failure window where the database commits an order but the process dies before submitting its dispatch job. Publication is at least once. Repeated messages are handled by checking durable order, offer, and assignment state.
+
+### 3. Make acceptance the point where capacity is claimed
+
+Riders can receive multiple offers. An offer becomes an assignment only inside a PostgreSQL transaction that locks the order, then the rider, and rechecks expiry, assignment state, capacity, and route compatibility.
+
+A unique assignment per order protects against double assignment. Serializing acceptance on the rider row protects capacity across different orders. The schema supports this protocol; the application transaction enforces the cross-row capacity rule.
+
+A load run exposed a different issue: repeatedly offering every order to the same nearest rider left other riders idle. Dispatch now limits pending offers per rider while continuing to allow multiple offers. Locked candidates can be skipped during concurrent offer creation.
+
+### 4. Treat GPS freshness as part of availability
+
+Location pings update Redis GEO and a last-seen sorted set with one Lua script. Queries filter out riders silent for 60 seconds.
+
+An early fallback idea was to use the last completed delivery address after Redis failure. That address can be old, so the implemented policy waits for fresh GPS. Redis holds live coordinates; PostgreSQL holds durable business state.
+
+### 5. Turn batching into an explicit route
+
+Batching started with restaurant equality and destination proximity. It now evaluates both delivery orders, checks each customer's added travel time, saves the accepted stop sequence, and uses it in ETA calculation.
+
+Both orders must be picked up before delivery starts, and delivery must follow the stored sequence. The route endpoint exposes coordinates, separate versus combined distance, estimated savings, and added minutes. The viewer renders a waypoint diagram.
+
+Distances use straight-line geometry and a configurable constant speed. The comparison covers restaurant-to-customer travel and excludes return journeys or deadheading.
+
+### 6. Measure shortages locally
+
+The first surge rule doubled the radius when the city-wide `READY` backlog exceeded 100. That could let demand in one area affect an unrelated neighborhood.
+
+The implemented rule measures ready orders awaiting offers near the pickup restaurant, available slots on fresh riders, and capacity tentatively covered by live offers. A shortage expands the search within configured bounds. Candidate ordering remains nearest first, and acceptance still revalidates capacity and route feasibility.
+
+### 7. Keep support answers tied to verified facts
+
+The AI model requests an authorized order lookup tool. The backend renders status, assignment, and ETA from the tool result. This replaced trust in generated final prose, allowing the answer to stay grounded even when the question asks for an invented status.
+
+Admins also receive heuristic delay classifications based on order state and age. Those labels identify possible operational delays; they do not establish a verified cause.
+
+## Decisions and influences
+
+| Decision | Reason and influence |
+| --- | --- |
+| Modular monolith with separate processes | The brief permits one deployable. Shared domain code keeps transactions understandable while API and worker processes can scale separately. |
+| PostgreSQL for business state | Relational ownership, durable records, row locks, and uniqueness constraints make the acceptance guarantees explicit. |
+| Redis GEO and Streams | GPS updates and nearby lookups need a small, frequently updated working set. Streams provide acknowledged background work and recovery. |
+| Lua for Redis operations | Location/freshness updates and rate-limit expiry must be atomic. Final assignment is protected by the database transaction. |
+| SSE with periodic reads | Customers mainly receive updates. Each stream sends current state and polls every two seconds, making reconnect behavior straightforward. |
+| Separate offers and assignments | [Uber's fulfillment platform article](https://www.uber.com/us/en/blog/fulfillment-platform-rearchitecture/) informed the separation of delivery work, supply, and lifecycle state. |
+| Local pressure and bounded search | [Uber H3](https://www.uber.com/se/en/blog/h3/) and [Swiggy's assignment zones](https://medium.com/swiggy-bytes/logistic-zones-for-assignment-48d9ce06c4a8) motivated geographic locality. The current implementation uses restaurant-centered radii. |
+| Customer delay limits in batching | [Swiggy's delivery challenge](https://medium.com/swiggy-bytes/the-swiggy-delivery-challenge-part-two-f095930816e3) explains why delivery efficiency must be weighed against customer promises. |
+
+These public articles influenced the model and tradeoffs. They do not describe this project's exact storage or matching implementation.
+
+Other corrections made during verification included atomic rate-counter expiry, hashing bearer identities before using them as Redis keys, including the delivery leg in pickup-stage ETA, and returning `409` for previously processed payment events.
+
+## API contract
+
+All protected operations use `Authorization: Bearer <token>`. See `/docs` for schemas.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /api/eval/actors` | Opt-in test actors with JWTs |
+| `POST /api/orders` | Customer order creation with `Idempotency-Key` |
+| `GET /api/orders/{id}` | Authorized order state |
+| `POST /api/orders/{id}/status` | Validated lifecycle transition |
+| `POST /api/payments/webhook` | Signed payment success event |
+| `GET /api/restaurants/{id}/menu` | Read menu |
+| `POST /api/restaurants/{id}/menu` | Owning restaurant adds a menu item |
+| `POST /api/riders/{id}/location` | Owning rider submits GPS |
+| `GET /api/riders/{id}/offers` | Current unexpired offers |
+| `POST /api/riders/{id}/offers/{offerId}/accept` | Transactional acceptance |
+| `GET /api/riders/{id}/route` | Owning rider's active route |
+| `GET /api/orders/{id}/track` | Authorized SSE tracking |
+| `POST /api/support/ask` | Customer/admin order support |
+| `GET /api/ops/restaurants/{id}/pressure` | Admin local supply/demand snapshot |
+| `GET /api/ops/orders/{id}/dispatch` | Admin recent offers and recorded pressure |
+| `GET /health/live`, `GET /health/ready`, `GET /metrics` | Process, dependencies, request counters |
+
+The evaluation hook returns restaurant/rider profile IDs and customer user IDs. JWT subjects always identify users. Create a restaurant menu before submitting an order.
+
+An order request has the following shape:
+
+```json
+{
+  "restaurant_id": "<restaurant-profile-id>",
+  "items": [{"menu_item_id": "<menu-item-id>", "quantity": 1}],
+  "delivery_lat": 12.98,
+  "delivery_lng": 77.60
+}
+```
+
+Order responses include `id`, `status`, `total`, and `payment_status`. Reusing an idempotency key with a different request returns `409`.
+
+Payment requests follow the brief exactly:
+
+```json
+{
+  "id": "provider-event-id",
+  "type": "payment.succeeded",
+  "data": {"order_id": "<order-id>", "amount": 25.00}
+}
+```
+
+Sign `<unix-seconds>.<raw-body>` with HMAC-SHA256 and send `X-Signature: t=<unix-seconds>,v1=<hex-digest>`. The evaluation secret is `whsec_aiopen_r2_test`. Replays return `409` without another payment effect.
+
+For tracking, send the bearer header using an SSE-capable HTTP client or streaming fetch:
+
+```sh
+curl -N -H "Authorization: Bearer $CUSTOMER_TOKEN" \
+  "http://localhost:18000/api/orders/$ORDER_ID/track"
+```
+
+Frames use `event: tracking` and JSON `data`. Unchanged state produces heartbeat comments. Delivered and cancelled orders produce a final snapshot and close the stream. Location and ETA can be null before assignment or when GPS is stale.
+
+Support accepts `{"order_id":"<id>","question":"Where is my order?"}` and also handles “Why is it late?”.
+
+## Verification
+
+| Check | Recorded local result |
+| --- | --- |
+| Regression suite | 53 tests passed |
+| Full live-provider acceptance run | 114 checks across all 18 documented API operations; no untested operations |
+| Additional JWT checks | Expired token and stored-role mismatch rejected |
+| Simulator | 300 orders, 100 moving riders, all delivered in 11.87 seconds |
+| Parallel dispatch run | 300 orders delivered in 13.10 seconds with two dispatch workers |
+| Database checks | No duplicate order assignments or active capacity overruns found |
+| Schema and lint | Alembic reports no drift; Ruff F checks pass |
+
+These are recorded local Docker results. The simulator completes preparation, pickup, and delivery immediately, so the figures measure the synthetic backend workflow. They are not physical delivery times or evidence of sustained 50,000-order production traffic.
+
+Run the regression suite against a dedicated migrated test database and isolated Redis database:
+
+```sh
+export DATABASE_URL=postgresql+asyncpg://tomato:tomato@localhost:5432/tomato_test
+export TEST_DATABASE_URL="$DATABASE_URL"
+export REDIS_URL=redis://localhost:6379/1
+alembic upgrade head
+pytest
+alembic check
+ruff check --select F src tests scripts
+```
+
+Create `tomato_test` first. Integration tests skip when `TEST_DATABASE_URL` is absent. CI runs the regression suite, schema check, lint, image build, HTTP acceptance runner, and 300-order simulator. Live provider calls are opt-in and require credentials.
+
+## Deployment and current limits
+
+For an evaluator deployment, use `ENVIRONMENT=evaluation`, `EVAL_ENABLED=true`, the brief's webhook secret, a private JWT secret, explicit trusted hosts, and provider credentials. Ordinary production mode rejects the test actor hook and public test payment secret.
+
+[Production operation](docs/production.md) covers the production Compose file, migration ordering, HTTPS, host validation, secrets, and worker scaling. Public HTTPS and proxy SSE behavior must be checked on the actual exposed URL.
+
+Current limits include straight-line ETA, two orders from one restaurant per batch, polling work per tracking subscriber, process-local metrics, and heuristic delay labels based on time since placement. JWT provisioning is available through the operator CLI; public signup, token refresh, refunds, traffic routing, and automatic rider repositioning are future integrations.
+
+The original assumptions appended to `ps.md` are preserved as design history. This README and [architecture.md](architecture.md) describe the implemented restaurant ownership and GPS freshness policy.

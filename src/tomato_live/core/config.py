@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     payment_webhook_secret: str = "whsec_aiopen_r2_test"
     webhook_tolerance_seconds: int = Field(default=300, gt=0)
     openai_api_key: str = ""
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
     support_model: str = "gpt-4o-mini"
     rate_limit_requests: int = Field(default=120, gt=0)
     rate_limit_window_seconds: int = Field(default=60, gt=0)

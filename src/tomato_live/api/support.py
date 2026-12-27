@@ -28,7 +28,7 @@ async def ask(body: AskInput, request: Request, user: User = Depends(require_rol
     # Authorize before sending any order information to the model.
     async with resources.sessions() as session:
         await get_order(session, user, body.order_id)
-    if not settings.openai_api_key:
+    if not (settings.openrouter_api_key or settings.openai_api_key):
         raise HTTPException(503, "AI support is not configured")
 
     async def lookup():
@@ -51,8 +51,14 @@ async def ask(body: AskInput, request: Request, user: User = Depends(require_rol
         {"role": "user", "content": body.question},
     ]
     try:
-        async with AsyncOpenAI(api_key=settings.openai_api_key, timeout=15, max_retries=1) as client:
-            first = await client.chat.completions.create(model=settings.support_model, messages=messages,
+        use_router = bool(settings.openrouter_api_key)
+        model = settings.support_model
+        if use_router and "/" not in model:
+            model = "openai/" + model
+        async with AsyncOpenAI(api_key=settings.openrouter_api_key if use_router else settings.openai_api_key,
+                               base_url=settings.openrouter_base_url if use_router else None,
+                               timeout=15, max_retries=1) as client:
+            first = await client.chat.completions.create(model=model, messages=messages,
                 tools=tools, tool_choice={"type": "function", "function": {"name": "get_order_state"}})
             message = first.choices[0].message
             if not message.tool_calls:

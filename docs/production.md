@@ -64,8 +64,9 @@ The official evaluator requires the actor hook and the published test webhook
 secret. Set ENVIRONMENT=evaluation, EVAL_ENABLED=true, and
 PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test on an isolated evaluation deployment.
 Use a private JWT_SECRET of at least 32 characters and explicit TRUSTED_HOSTS.
-Production mode continues to prohibit these test settings. Provide OPENAI_API_KEY
-to exercise live AI support. The evaluation endpoint deliberately creates test
+Production mode continues to prohibit these test settings. Provide OPENROUTER_API_KEY
+or OPENAI_API_KEY and a matching SUPPORT_MODEL to exercise live AI support.
+The evaluation endpoint deliberately creates test
 identities without authentication, so do not connect this deployment to customer data.
 
 The local evaluation stack uses its own project, database, Redis, and port:

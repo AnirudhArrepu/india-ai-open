@@ -40,7 +40,8 @@ BATCHING_ENABLED=true, and RATE_LIMIT_REQUESTS=10000, then run:
 SIM_ORDERS=300 SIM_RIDERS=100 python scripts/simulate.py
 ```
 
-Real AI-provider calls require credentials and were not exercised. The tool
-calling protocol is covered by a mocked provider integration test. Public
+Real AI-provider calls were exercised through OpenRouter in the full HTTP
+runner, including both required questions and protection against an injected
+false status. The tool protocol is also covered by a mocked integration test. Public
 deployment, traffic routing, and browser interaction with the route diagram
 are outside these local verification results.

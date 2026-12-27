@@ -2,8 +2,10 @@
 
 Tested against ps.md using PostgreSQL 16, Redis 7, Python 3.12, an API process,
 an outbox publisher, and dispatch workers in an isolated Docker Compose project.
-The final HTTP acceptance run passed 94 checks, including actual 30-second
-offer expiry and 60-second rider silence. All 53 regression tests passed.
+The complete live-provider HTTP run passed 114 checks across all 18 documented
+API operations, including actual 30-second offer expiry, 60-second rider
+silence, admin APIs, and OpenRouter tool calls. Expired JWT and signed
+role-mismatch checks also passed separately. All 53 regression tests passed.
 
 | Checklist area | Verification | Result |
 | --- | --- | --- |
@@ -13,11 +15,12 @@ offer expiry and 60-second rider silence. All 53 regression tests passed.
 | Dispatch | Nearest rider, actual offer expiry, late acceptance rejection, reassignment, concurrent accepts, capacity race | Pass |
 | Tracking and ETA | Real HTTP SSE stream, changed GPS observation, updated ETA, terminal stream closure, batch delivery position | Pass |
 | Payment | Raw-body signature validation, forged/stale signatures, amount mismatch, concurrent replay | Pass |
-| AI support | Forced authorized tool lookup, customer access checks, deterministic answer from actual tool facts, mocked provider | Provider connectivity unverified |
+| AI support | Live OpenRouter lookup for both questions, injected false-status request, delivered-state refresh, admin classification, ownership | Pass |
 | Engineering | 53 tests, Alembic schema check, Ruff F checks, Docker image build, isolated evaluator configuration | Pass locally |
 | Bonus | Route-aware two-order batching, local surge policy, Redis rate limiting | Covered by integration tests |
 
-The current surge-aware build completed 300 orders with 100 moving riders in
+The OpenRouter-enabled build completed 300 orders with 100 moving riders in
+11.87 seconds while live support checks were active. The prior surge-aware build completed 300 orders with 100 moving riders in
 14.95 seconds with one dispatch worker. A second run with two dispatch workers
 completed another 300 in 13.10 seconds. Database checks found no duplicate order
 assignments or active capacity overruns. The tests also race multiple accepts
@@ -57,12 +60,15 @@ PostgreSQL and Redis instances and binds only to localhost.
 
 Set ENVIRONMENT=evaluation, EVAL_ENABLED=true, the required
 PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test, a private JWT_SECRET, explicit
-TRUSTED_HOSTS, HEALTHCHECK_HOST, and OPENAI_API_KEY. Adjust rate limits to
+TRUSTED_HOSTS, HEALTHCHECK_HOST, and OPENROUTER_API_KEY (or OPENAI_API_KEY).
+Select an available SUPPORT_MODEL. Adjust rate limits to
 accommodate evaluator traffic. See production.md for deployment instructions.
 
-Exercise both support questions against the live provider before submission.
-The automated suite mocks provider responses and cannot verify credentials,
-quota, model availability, or network access.
+Both support questions were exercised successfully through OpenRouter using
+openrouter/free. The supplied key had no paid credit, so a free tool-capable
+router was configured in the local .env. Provider quota, availability, and
+latency remain external dependencies. Regression tests use a mocked provider;
+the HTTP runner uses the real provider when EVAL_LIVE_AI=true.
 
 Public HTTPS connectivity, reverse-proxy SSE buffering/timeouts, GitHub repo
 visibility, and creation after brief unlock have not been verified by these
