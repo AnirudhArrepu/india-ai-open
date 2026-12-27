@@ -440,6 +440,13 @@ See [production operation](docs/production.md) for environment and proxy setup.
 API and dispatch processes can scale independently. The next changes should
 follow observed bottlenecks:
 
+The optional `INLINE_WORKERS=true` mode starts the same outbox and dispatch
+coroutines inside the API lifespan. It exists for free web tiers that suspend
+the full service while idle and do not offer free background workers. A sleep
+stops queue processing; the durable outbox and READY-order sweep recover work
+after wake-up. Normal Compose and paid deployments leave this setting off and
+run workers as separate processes.
+
 | Trigger | Proposed evolution |
 | --- | --- |
 | Many tracking subscribers amplify database reads | Publish committed status/location changes to a shared fanout layer while retaining snapshot recovery |

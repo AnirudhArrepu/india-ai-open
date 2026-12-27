@@ -60,6 +60,19 @@ not yet been exercised against a production environment.
 
 ## Evaluation deployment
 
+For free web-service hosts that cannot run a free background worker, set
+`INLINE_WORKERS=true`. The API lifespan starts the existing outbox and dispatch
+loops as managed asyncio tasks and cancels them cleanly on shutdown. Use this
+only when the platform suspends the whole web service while idle: queue
+processing pauses during suspension and resumes after the service wakes. The
+standard Compose and paid Render configurations keep workers as separate
+services.
+
+Render's free Blueprint is in `render.yaml`. Its free Postgres database expires
+30 days after creation, and its free web service can sleep after 15 minutes
+without inbound traffic. A free deployment therefore does not provide an
+always-on worker or guarantee database availability beyond that 30-day window.
+
 The official evaluator requires the actor hook and the published test webhook
 secret. Set ENVIRONMENT=evaluation, EVAL_ENABLED=true, and
 PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test on an isolated evaluation deployment.

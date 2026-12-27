@@ -25,3 +25,12 @@ def test_evaluation_accepts_required_test_hooks_with_strong_auth():
 def test_evaluation_still_rejects_default_jwt_secret():
     with pytest.raises(ValidationError):
         Settings(_env_file=None, environment="evaluation", trusted_hosts=["evaluation.example.com"])
+
+
+@pytest.mark.parametrize("url", [
+    "postgres://user:pass@host:5432/db",
+    "postgresql://user:pass@host:5432/db",
+])
+def test_standard_managed_postgres_url_uses_asyncpg(url):
+    settings = Settings(_env_file=None, database_url=url)
+    assert settings.database_url == "postgresql+asyncpg://user:pass@host:5432/db"

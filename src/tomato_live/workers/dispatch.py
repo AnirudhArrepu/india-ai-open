@@ -28,9 +28,7 @@ async def sweep(resources):
             logger.exception("Offer sweep failed order=%s", order_id)
 
 
-async def main():
-    logging.basicConfig(level=settings.log_level.upper())
-    resources = Resources(settings)
+async def run(resources: Resources):
     async def handle(fields):
         if fields["type"] != "order.ready":
             raise ValueError("Unknown dispatch event")
@@ -52,8 +50,14 @@ async def main():
                 logger.exception("Dispatch sweep failed")
             await asyncio.sleep(5)
 
+    await asyncio.gather(consume_forever(), sweep_forever())
+
+
+async def main():
+    logging.basicConfig(level=settings.log_level.upper())
+    resources = Resources(settings)
     try:
-        await asyncio.gather(consume_forever(), sweep_forever())
+        await run(resources)
     finally:
         await resources.close()
 

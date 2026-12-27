@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from typing import Literal
 
 
@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     jwt_issuer: str = "tomato-live"
     token_ttl_seconds: int = Field(default=3600, gt=0)
     eval_enabled: bool = False
+    inline_workers: bool = False
     payment_webhook_secret: str = "whsec_aiopen_r2_test"
     webhook_tolerance_seconds: int = Field(default=300, gt=0)
     openai_api_key: str = ""
@@ -35,6 +36,16 @@ class Settings(BaseSettings):
     route_service_minutes: float = Field(default=2, ge=0)
     max_request_bytes: int = Field(default=65536, gt=0)
     trusted_hosts: list[str] = ["*"]
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def use_asyncpg_for_render_postgres(cls, value):
+        # Render exposes standard PostgreSQL URLs; this service uses asyncpg.
+        if isinstance(value, str) and value.startswith("postgres://"):
+            return "postgresql+asyncpg://" + value.removeprefix("postgres://")
+        if isinstance(value, str) and value.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + value.removeprefix("postgresql://")
+        return value
 
     @model_validator(mode="after")
     def production_requirements(self):

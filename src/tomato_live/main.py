@@ -1,6 +1,7 @@
 """Application entry point."""
 
 from contextlib import asynccontextmanager
+import asyncio
 import logging
 
 from fastapi import FastAPI
@@ -27,9 +28,22 @@ async def lifespan(app: FastAPI):
     logging.basicConfig(level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
     resources = Resources(settings)
     app.state.resources = resources
+    workers = []
     try:
+        if settings.inline_workers:
+            from tomato_live.workers.dispatch import run as run_dispatch
+            from tomato_live.workers.outbox import run as run_outbox
+
+            workers = [
+                asyncio.create_task(run_outbox(resources), name="outbox-worker"),
+                asyncio.create_task(run_dispatch(resources), name="dispatch-worker"),
+            ]
         yield
     finally:
+        for worker in workers:
+            worker.cancel()
+        if workers:
+            await asyncio.gather(*workers, return_exceptions=True)
         await resources.close()
 
 

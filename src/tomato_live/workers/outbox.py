@@ -29,21 +29,25 @@ async def publish_batch(resources: Resources) -> int:
         return len(events)
 
 
+async def run(resources: Resources):
+    delay = 1
+    while True:
+        try:
+            count = await publish_batch(resources)
+            delay = 1
+            if count < 100:
+                await asyncio.sleep(delay)
+        except Exception:
+            logger.exception("Outbox publication failed")
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 30)
+
+
 async def main():
     logging.basicConfig(level=settings.log_level.upper())
     resources = Resources(settings)
-    delay = 1
     try:
-        while True:
-            try:
-                count = await publish_batch(resources)
-                delay = 1
-                if count < 100:
-                    await asyncio.sleep(delay)
-            except Exception:
-                logger.exception("Outbox publication failed")
-                await asyncio.sleep(delay)
-                delay = min(delay * 2, 30)
+        await run(resources)
     finally:
         await resources.close()
 

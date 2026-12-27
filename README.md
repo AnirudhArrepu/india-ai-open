@@ -2,7 +2,7 @@
 
 An order dispatch and live tracking backend built for the [problem statement](ps.md): a single-city food delivery system targeting 50,000 daily orders, asynchronous rider assignment, safe concurrent acceptance, live tracking, payments, and grounded AI support.
 
-The implementation uses FastAPI, PostgreSQL, Redis GEO, and Redis Streams. One application image runs the API, an outbox publisher, and independently scalable dispatch workers.
+The implementation uses FastAPI, PostgreSQL, Redis GEO, and Redis Streams. The normal deployment runs API, outbox, and dispatch as separate services. The optional `INLINE_WORKERS` mode starts the same outbox and dispatch loops in the API container for hosts that only offer free web services.
 
 Read [architecture.md](architecture.md) for the component design, transaction boundaries, failure handling, and scaling roadmap. The [evaluation report](docs/evaluation-readiness.md) records the checks performed against the brief.
 
@@ -272,6 +272,19 @@ ruff check --select F src tests scripts
 Create `tomato_test` first. Integration tests skip when `TEST_DATABASE_URL` is absent. CI runs the regression suite, schema check, lint, image build, HTTP acceptance runner, and 300-order simulator. Live provider calls are opt-in and require credentials.
 
 ## Deployment and current limits
+
+### Free Render deployment
+
+`render.yaml` defines a free Render web service, free Key Value, and free
+Postgres. Set `OPENROUTER_API_KEY` when Render prompts for the secret. The web
+service runs migrations, then starts the API with `INLINE_WORKERS=true`; both
+worker loops start with the API process and stop when Render spins the service
+down. This preserves the worker code paths, but background work pauses while
+the free service sleeps and resumes on the next request after Render wakes it.
+Free Postgres expires 30 days after creation, so this stack alone cannot
+guarantee database availability through Jan 31 if created more than 30 days
+before then. Use a non-expiring managed Postgres plan or another provider for
+that requirement.
 
 For an evaluator deployment, use `ENVIRONMENT=evaluation`, `EVAL_ENABLED=true`, the brief's webhook secret, a private JWT secret, explicit trusted hosts, and provider credentials. Ordinary production mode rejects the test actor hook and public test payment secret.
 
